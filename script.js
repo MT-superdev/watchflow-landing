@@ -34,10 +34,9 @@ let currentRepoAnalysis = null;
 
 // API Configuration
 const API_ENDPOINT = 'https://api.watchflow.dev/api/v1/rules/evaluate';
-// For demo purposes, using mock data instead of real API
-const REPO_ANALYZE_ENDPOINT = 'https://httpbin.org/post'; // Mock endpoint
+const REPO_ANALYZE_ENDPOINT = "https://api.watchflow.dev/api/v1/rules/recommend";
 const PROCEED_WITH_PR_ENDPOINT = 'https://httpbin.org/post'; // Mock endpoint
-const USE_MOCK_DATA = true; // Set to false when backend is available
+const USE_MOCK_DATA = false; // Set to false when backend is available
 
 // Initialize the application
 document.addEventListener('DOMContentLoaded', function() {
@@ -635,15 +634,19 @@ function showRepoSuccess(analysisResult) {
     hideRepoAllStates();
     currentRepoAnalysis = analysisResult;
 
-    // Populate recommendations
-    populateRecommendations(analysisResult.recommendations || []);
+    // The new response has three top-level keys.
+    const { rules_yaml, pr_plan, analysis_summary } = analysisResult;
 
-    // Populate PR plan
-    populatePrPlan(analysisResult.pr_plan);
+    // Populate recommendations from the summary object
+    populateSummaryMetrics(analysis_summary);
 
-    // Show code content
-    repoCodeContent.textContent = analysisResult.rules_yaml;
+    // Populate PR plan from the markdown string
+    populatePrPlan(pr_plan);
 
+    // Show code content from the yaml string
+    repoCodeContent.textContent = rules_yaml;
+    
+    // Make the entire result section visible
     repoAnalysisResult.classList.remove('hidden');
     requestAnimationFrame(() => {
         repoAnalysisResult.classList.add('fade-in');
@@ -766,6 +769,31 @@ function populateRecommendations(recommendations) {
     });
 }
 
+function populateSummaryMetrics(analysisSummary) {
+    const container = recommendationsList;
+    container.innerHTML = '';
+
+    if (!analysisSummary) {
+        container.innerHTML = '<p class="no-recommendations">No analysis summary available.</p>';
+        return;
+    }
+
+    // Display key metrics from analysis_summary
+    const metricsHtml = Object.entries(analysisSummary)
+        .map(([key, value]) => {
+            const displayKey = key.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+            const displayValue = typeof value === 'number' ? value.toFixed(2) : value;
+            return `
+                <div class="metric-item">
+                    <div class="metric-label">${displayKey}</div>
+                    <div class="metric-value">${displayValue}</div>
+                </div>
+            `;
+        }).join('');
+
+    container.innerHTML = `<div class="metrics-grid">${metricsHtml}</div>`;
+}
+
 function populatePrPlan(prPlan) {
     const container = prPlanDetails;
     container.innerHTML = '';
@@ -775,20 +803,26 @@ function populatePrPlan(prPlan) {
         return;
     }
 
-    container.innerHTML = `
-        <div class="pr-plan-item">
-            <strong>Branch:</strong> ${prPlan.branch_name}
-        </div>
-        <div class="pr-plan-item">
-            <strong>Base:</strong> ${prPlan.base_branch}
-        </div>
-        <div class="pr-plan-item">
-            <strong>File:</strong> ${prPlan.file_path}
-        </div>
-        <div class="pr-plan-item">
-            <strong>Title:</strong> ${prPlan.title}
-        </div>
-    `;
+    // prPlan is now a markdown string, not an object
+    if (typeof prPlan === 'string') {
+        container.innerHTML = `<div class="pr-plan-markdown">${prPlan.replace(/\n/g, '<br>')}</div>`;
+    } else {
+        // Legacy object format fallback
+        container.innerHTML = `
+            <div class="pr-plan-item">
+                <strong>Branch:</strong> ${prPlan.branch_name}
+            </div>
+            <div class="pr-plan-item">
+                <strong>Base:</strong> ${prPlan.base_branch}
+            </div>
+            <div class="pr-plan-item">
+                <strong>File:</strong> ${prPlan.file_path}
+            </div>
+            <div class="pr-plan-item">
+                <strong>Title:</strong> ${prPlan.title}
+            </div>
+        `;
+    }
 }
 
 function hideRepoAllStates() {
@@ -896,6 +930,42 @@ style.textContent = `
             transform: scale(4);
             opacity: 0;
         }
+    }
+    
+    .metrics-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        gap: 1rem;
+        margin-top: 1rem;
+    }
+    
+    .metric-item {
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 8px;
+        padding: 1rem;
+        text-align: center;
+    }
+    
+    .metric-label {
+        font-size: 0.9rem;
+        color: rgba(255, 255, 255, 0.7);
+        margin-bottom: 0.5rem;
+    }
+    
+    .metric-value {
+        font-size: 1.2rem;
+        font-weight: 600;
+        color: #00d9ff;
+    }
+    
+    .pr-plan-markdown {
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 8px;
+        padding: 1rem;
+        line-height: 1.6;
+        font-family: -apple-system, BlinkMacSystemFont, sans-serif;
     }
 `;
 document.head.appendChild(style);
